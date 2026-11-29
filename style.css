@@ -122,6 +122,17 @@ ul.sugg li.none { color: var(--muted); cursor: default; }
 #info .thumbs img { opacity: .75; outline: 2px solid transparent; outline-offset: 1px; }
 #info .thumbs img:hover { opacity: 1; }
 #info .thumbs img.on { opacity: 1; outline-color: var(--accent); }
+/* range map */
+#info .range-map { position: relative; overflow: hidden; border-radius: 10px; background: var(--bg); }
+#info .tiles { position: relative; overflow: hidden; }
+#info .gallery .tiles img { position: absolute; width: 256px; height: 256px; max-width: none; max-height: none;
+  border-radius: 0; object-fit: fill; background: none; opacity: 1; outline: none; pointer-events: none; }
+#info .attr a { color: inherit; }
+#info .map-thumb { width: 48px; height: 48px; overflow: hidden; border-radius: 6px; cursor: pointer; opacity: .75;
+  outline: 2px solid transparent; outline-offset: 1px; background: var(--bg); }
+#info .map-thumb > div { width: 160px; height: 160px; transform-origin: 0 0; pointer-events: none; }
+#info .map-thumb:hover, #info .map-thumb.on { opacity: 1; }
+#info .map-thumb.on { outline-color: var(--accent); }
 .clade .qual { color: var(--muted); font-size: .78rem; cursor: help; }
 .toggle { display: inline-flex; gap: 6px; align-items: center; margin-top: 6px; font-size: .88rem; color: var(--muted); cursor: pointer; }
 .badge.p { background: #4b6e5a; color: #fff; cursor: help; }

@@ -1,6 +1,6 @@
 "use strict";
 // Must match the ?v= on app.js in index.html; bump both on every change.
-const ASSET_VERSION = 23;
+const ASSET_VERSION = 24;
 // ---------------------------------------------------------------- data
 let N, parent, depth, end, isTip, tips, size, tipByName = new Map();
 const PHOTO = { o: "https://inaturalist-open-data.s3.amazonaws.com/photos/", s: "https://static.inaturalist.org/photos/" };
@@ -702,6 +702,49 @@ function safeSummary(html) {  // keep text plus italics/bold only
   }).join("");
   return walk(doc.body);
 }
+// Range map: iNat's observation-density grid over an Esri gray basemap, framed on
+// the cells holding 90% of research-grade wild observations, so a few planted
+// trees on other continents don't zoom it out to the whole world.
+const rangeCache = new Map(), OBS_Q = "quality_grade=research&captive=false";
+function rangeBox(id) {
+  if (!rangeCache.has(id)) rangeCache.set(id, Promise.all([0, 1].flatMap(x => [0, 1].map(y =>
+    fetch(`https://api.inaturalist.org/v1/grid/1/${x}/${y}.grid.json?taxon_id=${id}&${OBS_Q}`)
+      .then(r => r.ok ? r.json() : Promise.reject(r.status)))))
+    .then(tiles => {
+      const cells = tiles.flatMap(g => Object.values(g.data || {})).filter(c => c.cellCount > 0)
+        .sort((a, b) => b.cellCount - a.cellCount);
+      if (!cells.length) return null;
+      const total = cells.reduce((a, c) => a + c.cellCount, 0), pad = 360 / 128;
+      let acc = 0, s = 90, n = -90, w = 180, e = -180;
+      for (const c of cells) {
+        s = Math.min(s, c.latitude); n = Math.max(n, c.latitude); w = Math.min(w, c.longitude); e = Math.max(e, c.longitude);
+        if ((acc += c.cellCount) >= .9 * total) break;
+      }
+      const lim = v => Math.max(-84, Math.min(84, v));
+      return { s: lim(s - pad), n: lim(n + pad), w: Math.max(-180, w - pad), e: Math.min(180, e + pad) };
+    })
+    .catch(() => { rangeCache.delete(id); return null; }));
+  return rangeCache.get(id);
+}
+function mapTiles(b, id, w, h) {
+  const mx = lng => (lng + 180) / 360;
+  const my = lat => { const r = lat * Math.PI / 180; return (1 - Math.log(Math.tan(r) + 1 / Math.cos(r)) / Math.PI) / 2; };
+  const bw = mx(b.e) - mx(b.w), bh = my(b.s) - my(b.n);
+  let z = Math.max(0, Math.ceil(Math.log2(h / 256)));
+  while (z < 9 && bw * 256 * 2 ** (z + 1) <= w * .9 && bh * 256 * 2 ** (z + 1) <= h * .9) z++;
+  const n = 2 ** z, S = 256 * n;
+  const cx = (mx(b.w) + mx(b.e)) / 2 * S, cy = Math.max(h / 2, Math.min(S - h / 2, (my(b.n) + my(b.s)) / 2 * S));
+  const left = cx - w / 2, top = cy - h / 2;
+  const dark = matchMedia("(prefers-color-scheme: dark)").matches;
+  let out = "";
+  for (let ty = Math.max(0, Math.floor(top / 256)); ty <= Math.min(n - 1, Math.floor((top + h - 1) / 256)); ty++)
+    for (let tx = Math.floor(left / 256); tx <= Math.floor((left + w - 1) / 256); tx++) {
+      const x = ((tx % n) + n) % n, pos = `style="left:${Math.round(tx * 256 - left)}px;top:${Math.round(ty * 256 - top)}px"`;
+      out += `<img ${pos} alt="" src="https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_${dark ? "Dark" : "Light"}_Gray_Base/MapServer/tile/${z}/${ty}/${x}">` +
+        `<img ${pos} alt="" src="https://api.inaturalist.org/v1/grid/${z}/${x}/${ty}.png?taxon_id=${id}&${OBS_Q}">`;
+    }
+  return `<div class="tiles" style="width:${w}px;height:${h}px">${out}</div>`;
+}
 function openInfo(t) {
   const dlg = $("info"), body = $("info-body");
   const lineage = [];
@@ -722,17 +765,35 @@ function openInfo(t) {
   if (!dlg.open) dlg.showModal();
   const fill = d => {
     if (body.dataset.showing !== String(t.node)) return;  // a different plant was opened meanwhile
-    const photos = (d.taxon_photos || []).map(p => p.photo).filter(p => p && p.medium_url).slice(0, 12);
-    const main = body.querySelector(".gallery .main");
-    const show = p => { main.innerHTML = `<img src="${esc(p.medium_url)}" alt=""><div class="attr">${esc(p.attribution || "")}</div>`; };
-    if (photos.length) {
-      show(photos[0]);
-      body.querySelector(".thumbs").innerHTML = photos.map((p, i) => `<img loading="lazy" src="${esc(p.square_url)}" data-i="${i}" title="${esc(p.attribution || "")}" alt="">`).join("");
-      const thumbs = body.querySelector(".thumbs");
-      const select = i => { show(photos[i]); thumbs.querySelectorAll("img").forEach(im => im.classList.toggle("on", +im.dataset.i === i)); };
-      thumbs.onclick = e => { const i = e.target.dataset.i; if (i !== undefined) select(+i); };
-      select(0);
-    }
+    const items = (d.taxon_photos || []).map(p => p.photo).filter(p => p && p.medium_url).slice(0, 12)
+      .map(p => ({ src: p.medium_url, thumb: p.square_url, attr: p.attribution || "" }));
+    if (!items.length && t.photo) items.push({ src: photoUrl(t.photo), thumb: photoUrl(t.photo, "square"), attr: t.attr });
+    const main = body.querySelector(".gallery .main"), thumbs = body.querySelector(".thumbs");
+    let cur = 0;
+    const show = it => {
+      if (it.map) {
+        main.innerHTML = `<div class="range-map"></div><div class="attr">Research-grade wild iNaturalist observations ·
+          basemap © <a href="https://www.esri.com/" target="_blank" rel="noopener">Esri</a>, HERE, Garmin,
+          © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a> contributors</div>`;
+        const m = main.querySelector(".range-map"), w = m.clientWidth || 600;
+        m.style.height = Math.round(Math.min(380, w * .7)) + "px";
+        m.innerHTML = mapTiles(it.map, t.id, w, m.clientHeight);
+      } else main.innerHTML = `<img src="${esc(it.src)}" alt=""><div class="attr">${esc(it.attr)}</div>`;
+    };
+    const select = i => { cur = i; show(items[i]); thumbs.querySelectorAll("[data-i]").forEach(im => im.classList.toggle("on", +im.dataset.i === i)); };
+    const draw = () => {
+      thumbs.innerHTML = items.map((it, i) => it.map
+        ? `<div class="map-thumb" data-i="${i}" title="Range map: where it has been observed"><div style="transform:scale(${48 / 160})">${mapTiles(it.map, t.id, 160, 160)}</div></div>`
+        : `<img loading="lazy" src="${esc(it.thumb)}" data-i="${i}" title="${esc(it.attr)}" alt="">`).join("");
+      thumbs.onclick = e => { const el = e.target.closest("[data-i]"); if (el) select(+el.dataset.i); };
+      if (items.length) select(cur);
+    };
+    draw();
+    rangeBox(t.id).then(b => {
+      if (!b || body.dataset.showing !== String(t.node)) return;
+      items.push({ map: b });
+      draw();
+    });
     body.querySelector(".summary").innerHTML = d.wikipedia_summary ? `<p>${safeSummary(d.wikipedia_summary)}</p>` : "";
     if (d.wikipedia_url) body.querySelector(".wiki").innerHTML = ` · <a href="${esc(d.wikipedia_url)}" target="_blank" rel="noopener">Wikipedia</a>`;
   };
