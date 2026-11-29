@@ -1,6 +1,6 @@
 "use strict";
 // Must match the ?v= on app.js in index.html; bump both on every change.
-const ASSET_VERSION = 31;
+const ASSET_VERSION = 32;
 // ---------------------------------------------------------------- data
 let N, parent, depth, end, isTip, tips, size, coarse, tipByName = new Map();
 const PHOTO = { o: "https://inaturalist-open-data.s3.amazonaws.com/photos/", s: "https://static.inaturalist.org/photos/" };
@@ -858,6 +858,8 @@ function rangeBox(id) {
       const cells = tiles.flatMap(g => Object.values(g.data || {})).filter(c => c.cellCount > 0)
         .sort((a, b) => b.cellCount - a.cellCount);
       if (!cells.length) return null;
+      // Cells are 1/128 of the world on a side; pad a cell each way, then ask
+      // for the exact bounds of the observations inside that box.
       const total = cells.reduce((a, c) => a + c.cellCount, 0), pad = 360 / 128;
       let acc = 0, s = 90, n = -90, w = 180, e = -180;
       for (const c of cells) {
@@ -865,17 +867,26 @@ function rangeBox(id) {
         if ((acc += c.cellCount) >= .9 * total) break;
       }
       const lim = v => Math.max(-84, Math.min(84, v));
-      return { s: lim(s - pad), n: lim(n + pad), w: Math.max(-180, w - pad), e: Math.min(180, e + pad) };
+      const box = { s: lim(s - pad), n: lim(n + pad), w: Math.max(-180, w - pad), e: Math.min(180, e + pad) };
+      return fetch(`https://api.inaturalist.org/v1/observations?taxon_id=${id}&${OBS_Q}&return_bounds=true&per_page=0` +
+        `&swlat=${box.s}&swlng=${box.w}&nelat=${box.n}&nelng=${box.e}`)
+        .then(r => r.ok ? r.json() : Promise.reject(r.status))
+        .then(j => { const t = j.total_bounds;
+          return t && t.nelng >= t.swlng ? { s: lim(t.swlat), n: lim(t.nelat), w: t.swlng, e: t.nelng } : box; })
+        .catch(() => box);
     })
     .catch(() => { rangeCache.delete(id); return null; }));
   return rangeCache.get(id);
 }
+const CA_BOX = { s: 32.5, n: 42.05, w: -124.45, e: -114.1 };
 function mapTiles(b, id, w, h) {
   const mx = lng => (lng + 180) / 360;
   const my = lat => { const r = lat * Math.PI / 180; return (1 - Math.log(Math.tan(r) + 1 / Math.cos(r)) / Math.PI) / 2; };
   const bw = mx(b.e) - mx(b.w), bh = my(b.s) - my(b.n);
-  let z = Math.max(0, Math.ceil(Math.log2(h / 256)));
-  while (z < 9 && bw * 256 * 2 ** (z + 1) <= w * .9 && bh * 256 * 2 ** (z + 1) <= h * .9) z++;
+  // Continuous zoom: load the next tile level up and shrink it to fit.
+  const zf = Math.max(Math.log2(h / 256), Math.min(9, Math.log2(Math.min(w * .86 / (bw * 256), h * .86 / (bh * 256)))));
+  const z = Math.max(0, Math.ceil(zf - 1e-9)), k = 2 ** (zf - z);
+  w /= k; h /= k;
   const n = 2 ** z, S = 256 * n;
   const cx = (mx(b.w) + mx(b.e)) / 2 * S, cy = Math.max(h / 2, Math.min(S - h / 2, (my(b.n) + my(b.s)) / 2 * S));
   const left = cx - w / 2, top = cy - h / 2;
@@ -887,7 +898,7 @@ function mapTiles(b, id, w, h) {
       out += `<img ${pos} alt="" src="https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_${dark ? "Dark" : "Light"}_Gray_Base/MapServer/tile/${z}/${ty}/${x}">` +
         `<img ${pos} alt="" src="https://api.inaturalist.org/v1/grid/${z}/${x}/${ty}.png?taxon_id=${id}&${OBS_Q}">`;
     }
-  return `<div class="tiles" style="width:${w}px;height:${h}px">${out}</div>`;
+  return `<div class="tiles" style="width:${w}px;height:${h}px;transform:scale(${k});transform-origin:0 0">${out}</div>`;
 }
 // back: a pooled answer to return to (when opened from its group view)
 function openInfo(t, back = null) {
@@ -929,15 +940,17 @@ function openInfo(t, back = null) {
     const select = i => { cur = i; show(items[i]); thumbs.querySelectorAll("[data-i]").forEach(im => im.classList.toggle("on", +im.dataset.i === i)); };
     const draw = () => {
       thumbs.innerHTML = items.map((it, i) => it.map
-        ? `<div class="map-thumb" data-i="${i}" title="Range map: where it has been observed"><div style="transform:scale(${48 / 160})">${mapTiles(it.map, t.id, 160, 160)}</div></div>`
+        ? `<div class="map-thumb" data-i="${i}" title="${it.map === CA_BOX ? "Map of California observations" : "Range map: where it has been observed"}"><div style="transform:scale(${48 / 160})">${mapTiles(it.map, t.id, 160, 160)}</div></div>`
         : `<img loading="lazy" src="${esc(it.thumb)}" data-i="${i}" title="${esc(it.attr)}" alt="">`).join("");
       thumbs.onclick = e => { const el = e.target.closest("[data-i]"); if (el) select(+el.dataset.i); };
       if (items.length) select(cur);
     };
+    items.push({ map: CA_BOX });
     draw();
     rangeBox(t.id).then(b => {
       if (!b || body.dataset.showing !== String(t.node)) return;
-      items.push({ map: b });
+      items.splice(items.length - 1, 0, { map: b });  // before the California map
+      if (cur === items.length - 2) cur++;
       draw();
     });
     body.querySelector(".summary").innerHTML = d.wikipedia_summary ? `<p>${safeSummary(d.wikipedia_summary)}</p>` : "";
