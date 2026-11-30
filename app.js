@@ -1,6 +1,6 @@
 "use strict";
 // Must match the ?v= on app.js in index.html; bump both on every change.
-const ASSET_VERSION = 32;
+const ASSET_VERSION = 33;
 // ---------------------------------------------------------------- data
 let N, parent, depth, end, isTip, tips, size, coarse, tipByName = new Map();
 const PHOTO = { o: "https://inaturalist-open-data.s3.amazonaws.com/photos/", s: "https://static.inaturalist.org/photos/" };
@@ -200,15 +200,32 @@ function pool(kind, sc = null, target = null) {
     const global = sc === null || sc === undefined;
     const k = target || { easy: global ? 300 : Math.max(10, Math.round(natives.length * 0.05)),
                           medium: global ? 1500 : Math.max(25, Math.round(natives.length * 0.25)) }[kind];
-    // the lowest threshold giving at most k answers (fewer threshold → more answers),
-    // by binary search over the natives' observation counts
+    // the lowest threshold giving at most k answers (lower threshold → more answers),
+    // searched over the natives' observation counts
     const Ts = [...new Set(natives.map(t => t.count))].sort((a, b) => b - a);
-    let lo = 0, hi = Ts.length - 1;
     const { bar, admit = null, admitBeyondTarget = false, alpha = 0 } = POOL_RULES[kind];
     const calAdmit = admitBeyondTarget ? null : admit;
-    while (lo < hi) {
-      const mid = (lo + hi + 1) >> 1;
-      if (makeAnswers(Ts[mid], inS, bar, true, calAdmit) <= k) lo = mid; else hi = mid - 1;
+    const count = i => makeAnswers(Ts[i], inS, bar, true, calAdmit);
+    let lo = 0;
+    if (global) {  // binary search; the count falls steadily with the threshold here
+      let hi = Ts.length - 1;
+      while (lo < hi) {
+        const mid = (lo + hi + 1) >> 1;
+        if (count(mid) <= k) lo = mid; else hi = mid - 1;
+      }
+    } else {
+      // In a clade the count can rise again at high thresholds (well-observed
+      // species can't be pooled together, so they and the natives between them
+      // stay separate), and k may be out of reach. Scan a sample of thresholds,
+      // then every one near the best: the most answers ≤ k, else the fewest.
+      const seen = new Map(), at = i => { if (!seen.has(i)) seen.set(i, count(i)); return seen.get(i); };
+      const better = (i, j) => { const a = at(i), b = at(j);
+        return a <= k ? b > k || a > b || (a === b && i > j) : b > k && (a < b || (a === b && i > j)); };
+      const step = Math.max(1, Math.ceil(Ts.length / 40));
+      for (let i = 0; i < Ts.length; i += step) if (better(i, lo)) lo = i;
+      if (better(Ts.length - 1, lo)) lo = Ts.length - 1;
+      const c = lo;
+      for (let i = Math.max(0, c - step + 1); i < Math.min(Ts.length, c + step); i++) if (better(i, lo)) lo = i;
     }
     res = makeAnswers(Ts[lo], inS, bar, false, admit);
     if (alpha) for (const a of res) a.w = Math.pow(Math.max(1, a.obs), alpha);
@@ -241,7 +258,10 @@ function makeAnswers(T, inS, B, countOnly = false, admit = null) {
       if (!inS(t)) out[i] = 1;
       else if (isNativeish(t)) {
         obs[i] = t.count;
-        if (t.count >= T) { isAns[i] = 1; strong[i] = t.count >= B ? 1 : 0; } else unc[i] = 1;
+        // strong by its own count, even below T: otherwise a high T (small
+        // scopes) would let well-observed species be pooled together
+        strong[i] = t.count >= B ? 1 : 0;
+        if (t.count >= T) isAns[i] = 1; else unc[i] = 1;
       }
     } else {
       obs[i] += coarse[i];
