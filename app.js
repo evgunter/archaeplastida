@@ -1,6 +1,6 @@
 "use strict";
 // Must match the ?v= on app.js in index.html; bump both on every change.
-const ASSET_VERSION = 34;
+const ASSET_VERSION = 35;
 // ---------------------------------------------------------------- data
 let N, parent, depth, end, isTip, tips, size, coarse, tipByName = new Map();
 const PHOTO = { o: "https://inaturalist-open-data.s3.amazonaws.com/photos/", s: "https://static.inaturalist.org/photos/" };
@@ -434,6 +434,22 @@ function bestClade() {
   return best;
 }
 
+// For the reveal: where the player had got to before the answer came out
+// (before the winning guess, or when they gave up). `clade` is the smallest
+// clade known to contain the answer, from wrong guesses, narrower-clade hints
+// and the practice clade limit; `left` counts the species in it that no wrong
+// guess had ruled out (each wrong guess excludes its own branch of the clade).
+function narrowedTo() {
+  const s = G.secret.node, wrong = G.guesses.filter(g => !isWin(g));
+  let clade = G.start || 0;
+  for (const g of wrong) { const m = mrca(g.node, s); if (depth[m] > depth[clade]) clade = m; }
+  for (const h of G.hintLog || []) if (h.t === "c" && isAnc(h.n, s) && depth[h.n] > depth[clade]) clade = h.n;
+  const shared = wrong.map(g => [g.node, mrca(g.node, s)]);
+  let left = 0;
+  for (let x = clade; x < end[clade]; x++) if (isTip[x] && shared.every(([g, m]) => mrca(g, x) === m)) left++;
+  return { clade, left, informed: wrong.length > 0 || clade !== 0 };
+}
+
 // genera hint: every genus in a clade, with species counts
 function generaIn(i) {
   const g = new Map();
@@ -504,6 +520,7 @@ function render() {
       <div><div style="font-size:1.3rem" data-tip="${t.node}">${tipHTML(t, false)}</div>
       ${isSingle(s) ? "" : `<div class="group">plus other members of <span class="grouplink" data-answer="${s.node}" title="See every species in this answer">${answerLabelHTML(s)}</span></div>`}
       <div>${t.count.toLocaleString()} research-grade observations in California</div>
+      ${narrowedHTML(s)}
       <div><a href="https://www.inaturalist.org/taxa/${t.id}" target="_blank" rel="noopener">iNaturalist</a>${floraLinks(t)}</div>
       <div class="lineage">${lineage.reverse().join(" › ")}</div>
       ${t.src === "g" ? `<div class="lineage">Not in the Open Tree synthesis; placed using taxonomy.</div>` : ""}</div>`;
@@ -511,6 +528,17 @@ function render() {
 
   renderList(best);
   renderTree();
+}
+
+function narrowedHTML(s) {
+  const n = narrowedTo();
+  if (!n.informed) return `<div class="narrowed">Revealed before any narrowing down.</div>`;
+  const when = G.won ? "Before your winning guess" : "When you revealed it";
+  const inAnswer = s.members.length;
+  return `<div class="narrowed">${when}, the smallest clade known to contain it was ` +
+    `${cladeLabelHTML(n.clade, { short: true })} (${size[n.clade].toLocaleString()} species)` +
+    (n.left < size[n.clade] ? `, and your other guesses had narrowed it down to ${n.left.toLocaleString()} species` : "") +
+    (inAnswer > 1 ? `, ${inAnswer} of them in this answer` : "") + `.</div>`;
 }
 
 // before the first guess: how many answers are pooled groups
