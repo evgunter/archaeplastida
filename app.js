@@ -1,6 +1,6 @@
 "use strict";
 // Must match the ?v= on app.js in index.html; bump both on every change.
-const ASSET_VERSION = 37;
+const ASSET_VERSION = 38;
 // ---------------------------------------------------------------- data
 let N, parent, depth, end, isTip, tips, size, coarse, tipByName = new Map();
 const PHOTO = { o: "https://inaturalist-open-data.s3.amazonaws.com/photos/", s: "https://static.inaturalist.org/photos/" };
@@ -530,11 +530,13 @@ function render() {
 }
 
 // for the shared result: numbers only, nothing that identifies the clade
+// only for a give-up; a win's result is just the guesses
 function narrowedShare() {
+  if (G.won) return "";
   const n = narrowedTo();
   if (!n.informed) return "";
   const total = size[n.clade].toLocaleString(), left = n.left.toLocaleString();
-  const before = G.won ? "before the winning guess" : "before giving up";
+  const before = "before giving up";
   return n.left < size[n.clade] ? `\nnarrowed to ${left} of ${total} species ${before}` : `\nnarrowed to a clade of ${total} species ${before}`;
 }
 
