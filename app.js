@@ -1,6 +1,6 @@
 "use strict";
 // Must match the ?v= on app.js in index.html; bump both on every change.
-const ASSET_VERSION = 38;
+const ASSET_VERSION = 40;
 // ---------------------------------------------------------------- data
 let N, parent, depth, end, isTip, tips, size, coarse, tipByName = new Map();
 const PHOTO = { o: "https://inaturalist-open-data.s3.amazonaws.com/photos/", s: "https://static.inaturalist.org/photos/" };
@@ -1084,19 +1084,26 @@ function inScope(t) {
 // "include non-native" toggle: off hides species iNat lists as introduced
 // (species with no listed status, like most algae, stay visible)
 let includeIntroduced = true;
+// A word preceded by " -" excludes species whose name contains it, e.g.
+// "california -eschs -eriog" skips California poppy and the buckwheats. A
+// hyphen anywhere else ("black-eyed", or at the very start) is just text.
 function search(q, scoped = true, filtered = true) {
   q = q.trim().toLowerCase();
+  const not = [...q.matchAll(/\s-(\S+)/g)].map(m => m[1]);
+  q = q.replace(/\s-\S*/g, " ").trim();
+  const words = q.split(/\s+/).filter(Boolean);
+  q = words.join(" ");
   if (q.length < 2) return [];
-  const words = q.split(/\s+/);
   const out = [];
   for (const t of tips) {
     if (scoped && !inScope(t)) continue;
     if (filtered && !includeIntroduced && t.means === "i") continue;
-    if (!words.every(w => t.key.includes(w))) continue;
+    if (!words.every(w => t.key.includes(w)) || not.some(w => t.key.includes(w))) continue;
     let score = 0;
     const cm = t.common.toLowerCase(), sc = t.sci.toLowerCase();
     if (cm === q || sc === q) score += 100;
     if (cm.startsWith(q) || sc.startsWith(q)) score += 40;
+    if (genusOf(t).toLowerCase() === q) score += 60;  // typing a genus name lists that genus first
     if (words.every(w => (" " + t.key).includes(" " + w))) score += 20;
     score += Math.log10(t.count + 1) * 3;
     out.push([score, t]);
