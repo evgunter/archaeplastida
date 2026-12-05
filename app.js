@@ -1,6 +1,6 @@
 "use strict";
 // Must match the ?v= on app.js in index.html; bump both on every change.
-const ASSET_VERSION = 35;
+const ASSET_VERSION = 36;
 // ---------------------------------------------------------------- data
 let N, parent, depth, end, isTip, tips, size, coarse, tipByName = new Map();
 const PHOTO = { o: "https://inaturalist-open-data.s3.amazonaws.com/photos/", s: "https://static.inaturalist.org/photos/" };
@@ -530,6 +530,14 @@ function render() {
   renderTree();
 }
 
+// for the shared result: numbers only, nothing that identifies the clade
+function narrowedShare() {
+  const n = narrowedTo();
+  if (!n.informed) return "";
+  const total = size[n.clade].toLocaleString(), left = n.left.toLocaleString();
+  const before = G.won ? "before the winning guess" : "before giving up";
+  return n.left < size[n.clade] ? `\nnarrowed to ${left} of ${total} species ${before}` : `\nnarrowed to a clade of ${total} species ${before}`;
+}
 function narrowedHTML(s) {
   const n = narrowedTo();
   if (!n.informed) return `<div class="narrowed">Revealed before any narrowing down.</div>`;
@@ -1219,7 +1227,8 @@ function wire() {
       link += "?" + prm.toString();
     }
     const txt = `${head}: ${G.won ? G.guesses.length + " guess" + (G.guesses.length === 1 ? "" : "es") : "gave up"}` +
-      `${G.hints ? `, ${G.hints} hint${G.hints > 1 ? "s" : ""}` : ""}, play quality ${pct(Q.overall)}\n${rows}\n${link}`;
+      `${G.hints ? `, ${G.hints} hint${G.hints > 1 ? "s" : ""}` : ""}, play quality ${pct(Q.overall)}` +
+      `${narrowedShare()}\n${rows}\n${link}`;
     navigator.clipboard.writeText(txt).then(() => { $("btn-share").textContent = "Copied!"; setTimeout(() => ($("btn-share").textContent = "Copy result"), 1500); });
   };
 }
