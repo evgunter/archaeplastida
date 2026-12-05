@@ -1,6 +1,6 @@
 "use strict";
 // Must match the ?v= on app.js in index.html; bump both on every change.
-const ASSET_VERSION = 36;
+const ASSET_VERSION = 37;
 // ---------------------------------------------------------------- data
 let N, parent, depth, end, isTip, tips, size, coarse, tipByName = new Map();
 const PHOTO = { o: "https://inaturalist-open-data.s3.amazonaws.com/photos/", s: "https://static.inaturalist.org/photos/" };
@@ -520,7 +520,6 @@ function render() {
       <div><div style="font-size:1.3rem" data-tip="${t.node}">${tipHTML(t, false)}</div>
       ${isSingle(s) ? "" : `<div class="group">plus other members of <span class="grouplink" data-answer="${s.node}" title="See every species in this answer">${answerLabelHTML(s)}</span></div>`}
       <div>${t.count.toLocaleString()} research-grade observations in California</div>
-      ${narrowedHTML(s)}
       <div><a href="https://www.inaturalist.org/taxa/${t.id}" target="_blank" rel="noopener">iNaturalist</a>${floraLinks(t)}</div>
       <div class="lineage">${lineage.reverse().join(" › ")}</div>
       ${t.src === "g" ? `<div class="lineage">Not in the Open Tree synthesis; placed using taxonomy.</div>` : ""}</div>`;
@@ -537,16 +536,6 @@ function narrowedShare() {
   const total = size[n.clade].toLocaleString(), left = n.left.toLocaleString();
   const before = G.won ? "before the winning guess" : "before giving up";
   return n.left < size[n.clade] ? `\nnarrowed to ${left} of ${total} species ${before}` : `\nnarrowed to a clade of ${total} species ${before}`;
-}
-function narrowedHTML(s) {
-  const n = narrowedTo();
-  if (!n.informed) return `<div class="narrowed">Revealed before any narrowing down.</div>`;
-  const when = G.won ? "Before your winning guess" : "When you revealed it";
-  const inAnswer = s.members.length;
-  return `<div class="narrowed">${when}, the smallest clade known to contain it was ` +
-    `${cladeLabelHTML(n.clade, { short: true })} (${size[n.clade].toLocaleString()} species)` +
-    (n.left < size[n.clade] ? `, and your other guesses had narrowed it down to ${n.left.toLocaleString()} species` : "") +
-    (inAnswer > 1 ? `, ${inAnswer} of them in this answer` : "") + `.</div>`;
 }
 
 // before the first guess: how many answers are pooled groups

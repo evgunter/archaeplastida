@@ -162,4 +162,3 @@ ul.sugg li.none { color: var(--muted); cursor: default; }
 #explore-tree .xtoggle { width: 1em; color: var(--muted); }
 #explore-tree .xchain { font-size: .82rem; color: var(--muted); }
 #explore-tree .tnode .thumb { width: 26px; height: 26px; }
-#reveal .narrowed { margin: 4px 0; }
