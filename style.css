@@ -171,3 +171,5 @@ ul.sugg li.none { color: var(--muted); cursor: default; }
   :is(.crumbs, #info .lineage, .tnode.inter, .xchain) > [title], .cname[title] {
     text-decoration: underline dotted var(--muted); text-underline-offset: 3px; }
 }
+#extra .toggle { color: var(--fg); font-size: 1rem; margin-top: 0; }
+#extra .note { color: var(--muted); font-size: .88rem; margin: 4px 0 14px; }

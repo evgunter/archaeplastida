@@ -1,6 +1,6 @@
 "use strict";
 // Must match the ?v= on app.js in index.html; bump both on every change.
-const ASSET_VERSION = 41;
+const ASSET_VERSION = 42;
 // ---------------------------------------------------------------- data
 let N, parent, depth, end, isTip, tips, size, coarse, tipByName = new Map();
 const PHOTO = { o: "https://inaturalist-open-data.s3.amazonaws.com/photos/", s: "https://static.inaturalist.org/photos/" };
@@ -716,6 +716,25 @@ function freshNodes() {
   return new Set(n ? [G.guesses[n - 1].node] : []);
 }
 
+// Explore's order for the branches at a node: clades first (bigger first, by
+// `count`), then species alphabetically
+const branchOrder = count => (a, b) => isTip[a] - isTip[b] ||
+  (isTip[a] ? tipOfNode.get(a).sci.localeCompare(tipOfNode.get(b).sci) : count[b] - count[a] || a - b);
+// "fix tree order" (extra features): the branches `ch` below x in Explore's order
+// rather than secret first. Until it's found, the secret stands where the first
+// branch without a guess would be: its true place could give away how big its
+// branch is when x splits into more than two.
+let fixTreeOrder = false;
+function fixedOrder(x, ch) {
+  const all = [];
+  for (let c = x + 1; c < end[x]; c = end[c]) all.push(c);
+  all.sort(branchOrder(size));
+  const rank = v => all.findIndex(c => isAnc(c, v)), secret = G.secret.node;
+  const guessed = new Set(ch.filter(v => v !== secret).map(rank));
+  const pos = new Map(ch.map(v => [v, v === secret && !G.over && !G.won ? all.findIndex((c, i) => !guessed.has(i)) : rank(v)]));
+  return ch.sort((a, b) => pos.get(a) - pos.get(b));
+}
+
 function renderTree() {
   const sec = $("tree-section");
   sec.hidden = !G.guesses.length;
@@ -738,8 +757,8 @@ function renderTree() {
       row = `<span class="tnode internal ${onPath ? "path" : ""}${fr(x)}" title="${esc(cladeTitle(x))}">${cladeLabelHTML(x)} <span class="cnt">${size[x].toLocaleString()} spp.</span></span>`;
     }
     const ch = kids.get(x) || [];
-    // show the secret's branch first
-    ch.sort((a, b) => (isAnc(b, secret) ? 1 : 0) - (isAnc(a, secret) ? 1 : 0));
+    if (fixTreeOrder) fixedOrder(x, ch);
+    else ch.sort((a, b) => (isAnc(b, secret) ? 1 : 0) - (isAnc(a, secret) ? 1 : 0));  // the secret's branch first
     return `<li class="${onPath ? "path" : ""}">${row}${ch.length ? `<ul>${ch.map(c => withChain(x, c)).join("")}</ul>` : ""}</li>`;
   };
   // named clades between branch points, on one compact row
@@ -1064,9 +1083,8 @@ function toggleExplore(li) {
   if (open && !ul) {
     const v = +li.dataset.node, kids = [];
     for (let c = v + 1; c < end[v]; c = end[c]) if (xCount[c]) kids.push(xDescend(c));
-    // clades first (bigger first), then species alphabetically
-    kids.sort((a, b) => isTip[a[0]] - isTip[b[0]] || xCount[b[0]] - xCount[a[0]] ||
-      (isTip[a[0]] ? tipOfNode.get(a[0]).sci.localeCompare(tipOfNode.get(b[0]).sci) : 0));
+    const order = branchOrder(xCount);
+    kids.sort((a, b) => order(a[0], b[0]));
     li.insertAdjacentHTML("beforeend", `<ul>${kids.map(k => xItem(...k)).join("")}</ul>`);
     ul = li.querySelector(":scope > ul");
   }
@@ -1220,6 +1238,14 @@ function wire() {
   wireScope();
   wireTips();
   $("btn-help").onclick = () => $("help").showModal();
+  $("btn-extra").onclick = () => $("extra").showModal();
+  try { fixTreeOrder = localStorage.getItem("arch-fix-tree-order") === "1"; } catch (e) {}
+  $("fix-tree-order").checked = fixTreeOrder;
+  $("fix-tree-order").onchange = () => {
+    fixTreeOrder = $("fix-tree-order").checked;
+    try { localStorage.setItem("arch-fix-tree-order", fixTreeOrder ? "1" : "0"); } catch (e) {}
+    if (G) renderTree();
+  };
   document.addEventListener("click", e => {
     const ga = e.target.closest("[data-answer]");
     if (ga) { const a = answerForNode(+ga.dataset.answer); if (a) { e.stopPropagation(); openGroup(a); } return; }
