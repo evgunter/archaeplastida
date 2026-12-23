@@ -1,6 +1,6 @@
 "use strict";
 // Must match the ?v= on app.js in index.html; bump both on every change.
-const ASSET_VERSION = 40;
+const ASSET_VERSION = 41;
 // ---------------------------------------------------------------- data
 let N, parent, depth, end, isTip, tips, size, coarse, tipByName = new Map();
 const PHOTO = { o: "https://inaturalist-open-data.s3.amazonaws.com/photos/", s: "https://static.inaturalist.org/photos/" };
@@ -1140,6 +1140,46 @@ function pick(i) {
   $("guess").value = ""; hideSuggestions(); makeGuess(t);
 }
 
+// ---------------------------------------------------------------- tap tooltips
+// Touch screens have no hover, so tapping something with a title (a clade name,
+// ≈, a badge, a quality score) shows that same text in a bubble. Anything that
+// does something else when tapped keeps doing it: controls, photos, answer
+// links, and the clade rows in Explore, which open and close.
+let tipBox = null, tipFor = null;
+function hideTip() { if (tipBox) tipBox.remove(); tipBox = tipFor = null; }
+function showTip(el, x, y) {
+  hideTip();
+  tipFor = el;
+  tipBox = document.createElement("div");
+  tipBox.id = "tap-tip";
+  tipBox.setAttribute("role", "status");
+  tipBox.textContent = el.title;
+  (el.closest("dialog") || document.body).append(tipBox);  // an open dialog covers everything outside it
+  // above the line that was tapped (a name can wrap over several), or below if there's no room
+  const r = [...el.getClientRects()].find(q => y >= q.top - 2 && y <= q.bottom + 2) || el.getBoundingClientRect();
+  const w = tipBox.offsetWidth, h = tipBox.offsetHeight, vw = document.documentElement.clientWidth;
+  tipBox.style.left = Math.max(8, Math.min(vw - w - 8, x - w / 2)) + "px";
+  tipBox.style.top = (r.top - h - 8 >= 8 ? r.top - h - 8 : r.bottom + 8) + "px";
+}
+function wireTips() {
+  let touch = false, was = null;
+  document.addEventListener("pointerdown", e => {
+    touch = e.pointerType === "touch";
+    if (tipBox && tipBox.contains(e.target)) return;
+    was = tipFor; hideTip();
+  }, true);
+  document.addEventListener("click", e => {
+    if (!touch) return;
+    if (tipBox && tipBox.contains(e.target)) { hideTip(); e.stopPropagation(); return; }
+    const el = e.target.closest("[title]");
+    if (!el || el.matches("button, select, img, .map-thumb, [data-answer], .xrow > .tnode") || el.closest(".sugg, #suggestions")) return;
+    e.stopPropagation();
+    if (el !== was) showTip(el, e.clientX, e.clientY);  // a second tap closes it
+  }, true);
+  document.addEventListener("scroll", hideTip, true);
+  window.addEventListener("resize", hideTip);
+}
+
 // ---------------------------------------------------------------- wiring
 function wire() {
   const inp = $("guess");
@@ -1178,6 +1218,7 @@ function wire() {
     toggleExplore(row.parentElement);
   });
   wireScope();
+  wireTips();
   $("btn-help").onclick = () => $("help").showModal();
   document.addEventListener("click", e => {
     const ga = e.target.closest("[data-answer]");

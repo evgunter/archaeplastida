@@ -162,3 +162,12 @@ ul.sugg li.none { color: var(--muted); cursor: default; }
 #explore-tree .xtoggle { width: 1em; color: var(--muted); }
 #explore-tree .xchain { font-size: .82rem; color: var(--muted); }
 #explore-tree .tnode .thumb { width: 26px; height: 26px; }
+/* tap tooltips (touch screens) */
+#tap-tip { position: fixed; z-index: 20; width: max-content; max-width: min(320px, calc(100vw - 16px)); padding: 7px 11px;
+  border-radius: 8px; background: var(--fg); color: var(--bg); font-size: .85rem; font-weight: 400; line-height: 1.4;
+  white-space: pre-line; box-shadow: 0 4px 14px rgba(0,0,0,.3); }
+@media (hover: none) {
+  [title] { cursor: pointer; }  /* iOS only sends taps to elements that look clickable */
+  :is(.crumbs, #info .lineage, .tnode.inter, .xchain) > [title], .cname[title] {
+    text-decoration: underline dotted var(--muted); text-underline-offset: 3px; }
+}
